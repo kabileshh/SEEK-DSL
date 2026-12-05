@@ -1,0 +1,6 @@
+{
+  "name": "SEEK Studio",
+  "description": "An IDE and interpreter foundation for SEEK, an information-first decision programming language.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

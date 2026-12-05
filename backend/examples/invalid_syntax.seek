@@ -1,0 +1,28 @@
+DECISION BrokenDispatch
+
+GOAL
+    Missing colon after GOAL header
+
+KNOW:
+    IncidentType "Accident"
+
+NEED:
+    IncidentLocation
+    Severity
+
+SOURCE CameraScan:
+    PROVIDES IncidentLocation
+    COST five
+    RELIABILITY 0.95
+
+BUDGET:
+    12
+
+DEADLINE:
+    30
+
+SETTLE WHEN:
+    DECISION_CONFIDENCE 0.90
+
+OTHERWISE:
+    DEFER_TO_HUMAN

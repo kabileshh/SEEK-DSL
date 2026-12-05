@@ -1,0 +1,41 @@
+# Clinical triage routing specification
+DECISION ClinicalTriage
+
+GOAL:
+    Route incoming patient to the appropriate care unit
+
+KNOW:
+    ArrivalMode = "Ambulance"
+    IsPediatric = false
+
+NEED:
+    VitalSigns
+    AllergyHistory
+    BedAvailability
+
+SOURCE BedsideMonitor:
+    PROVIDES VitalSigns
+    COST 3
+    RELIABILITY 0.98
+
+SOURCE ElectronicHealthRecord:
+    PROVIDES AllergyHistory
+    COST 1.5
+    RELIABILITY 0.92
+
+SOURCE WardCapacityService:
+    PROVIDES BedAvailability
+    COST 1
+    RELIABILITY 0.99
+
+BUDGET:
+    10
+
+DEADLINE:
+    45 seconds
+
+SETTLE WHEN:
+    DECISION_CONFIDENCE >= 0.95 AND INFORMATION_COVERAGE >= 0.80
+
+OTHERWISE:
+    ESCALATE

@@ -1,0 +1,36 @@
+DECISION FaultyResponse
+
+GOAL:
+    Select the safest response team
+
+KNOW:
+    IncidentType = "Accident"
+    IncidentType = "Fire"
+
+NEED:
+    IncidentLocation
+    Severity
+    IncidentLocation
+    IncidentType
+
+SOURCE CameraScan:
+    PROVIDES UnknownMetric
+    COST -5
+    RELIABILITY 1.45
+
+SOURCE CameraScan:
+    PROVIDES Severity
+    COST 4
+    RELIABILITY 0.85
+
+BUDGET:
+    -10
+
+DEADLINE:
+    0 lightyears
+
+SETTLE WHEN:
+    MYSTERY_SCORE >= 1.25
+
+OTHERWISE:
+    DO_SOMETHING_RANDOM

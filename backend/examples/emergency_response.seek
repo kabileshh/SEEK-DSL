@@ -1,0 +1,39 @@
+DECISION EmergencyResponse
+
+GOAL:
+    Select the safest response team
+
+KNOW:
+    IncidentType = "Accident"
+
+NEED:
+    IncidentLocation
+    Severity
+    RoadAccessibility
+
+SOURCE CameraScan:
+    PROVIDES IncidentLocation
+    COST 5
+    RELIABILITY 0.95
+
+SOURCE TrafficAPI:
+    PROVIDES RoadAccessibility
+    COST 2
+    RELIABILITY 0.90
+
+SOURCE Operator:
+    PROVIDES Severity
+    COST 8
+    RELIABILITY 0.99
+
+BUDGET:
+    12
+
+DEADLINE:
+    30 seconds
+
+SETTLE WHEN:
+    DECISION_CONFIDENCE >= 0.90
+
+OTHERWISE:
+    DEFER_TO_HUMAN
