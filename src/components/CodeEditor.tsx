@@ -6,6 +6,7 @@ interface CodeEditorProps {
   source: string;
   onChange: (value: string) => void;
   onValidate: () => void;
+  onValidateOnly?: () => void;
   onReset: () => void;
   examples: SeekExample[];
   selectedExampleId: string;
@@ -23,6 +24,7 @@ const SEEK_KEYWORDS = new Set([
   'PROVIDES',
   'COST',
   'RELIABILITY',
+  'DURATION',
   'BUDGET',
   'DEADLINE',
   'SETTLE',
@@ -166,6 +168,7 @@ export function CodeEditor({
   source,
   onChange,
   onValidate,
+  onValidateOnly,
   onReset,
   examples,
   selectedExampleId,
@@ -295,6 +298,21 @@ export function CodeEditor({
           <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
             Ln {cursorPos.line}, Col {cursorPos.column}
           </span>
+          {onValidateOnly && (
+            <>
+              <span aria-hidden="true" className="text-slate-300">
+                ·
+              </span>
+              <button
+                type="button"
+                onClick={onValidateOnly}
+                className="text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded px-1.5 py-1"
+                title="Run Stage 1 static analysis only (without executing sources)"
+              >
+                Validate only
+              </button>
+            </>
+          )}
           <span aria-hidden="true" className="text-slate-300">
             ·
           </span>
@@ -398,7 +416,7 @@ export function CodeEditor({
         <span className="font-mono tabular-nums">
           {lines.length} lines · {source.length} chars
         </span>
-        <span>Press Ctrl+Enter (or Cmd+Enter) to validate</span>
+        <span>Press Ctrl+Enter (or Cmd+Enter) to run</span>
       </div>
     </section>
   );

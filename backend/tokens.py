@@ -24,6 +24,7 @@ class TokenType(str, Enum):
     PROVIDES = "PROVIDES"
     COST = "COST"
     RELIABILITY = "RELIABILITY"
+    DURATION = "DURATION"
     BUDGET = "BUDGET"
     DEADLINE = "DEADLINE"
     SETTLE = "SETTLE"
@@ -72,6 +73,7 @@ KEYWORDS: dict[str, TokenType] = {
     "PROVIDES": TokenType.PROVIDES,
     "COST": TokenType.COST,
     "RELIABILITY": TokenType.RELIABILITY,
+    "DURATION": TokenType.DURATION,
     "BUDGET": TokenType.BUDGET,
     "DEADLINE": TokenType.DEADLINE,
     "SETTLE": TokenType.SETTLE,

@@ -1,0 +1,55 @@
+# EmergencyResponse variant with competing sources and solvable budget
+DECISION EmergencyResponse
+
+GOAL:
+    Select the safest response team
+
+KNOW:
+    IncidentType = "Accident"
+
+NEED:
+    IncidentLocation
+    Severity
+    RoadAccessibility
+
+SOURCE CameraScan:
+    PROVIDES IncidentLocation
+    COST 5
+    RELIABILITY 0.95
+    DURATION 4 seconds
+
+SOURCE DroneRecon:
+    PROVIDES IncidentLocation
+    COST 7
+    RELIABILITY 0.98
+    DURATION 9 seconds
+
+SOURCE TrafficAPI:
+    PROVIDES RoadAccessibility
+    COST 2
+    RELIABILITY 0.90
+    DURATION 2 seconds
+
+SOURCE Operator:
+    PROVIDES Severity
+    COST 8
+    RELIABILITY 0.99
+    DURATION 8 seconds
+
+SOURCE DispatchRelay:
+    PROVIDES Severity
+    COST 4
+    RELIABILITY 0.92
+    DURATION 3 seconds
+
+BUDGET:
+    15
+
+DEADLINE:
+    20 seconds
+
+SETTLE WHEN:
+    DECISION_CONFIDENCE >= 0.90
+
+OTHERWISE:
+    DEFER_TO_HUMAN

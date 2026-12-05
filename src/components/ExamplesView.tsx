@@ -61,7 +61,7 @@ export function ExamplesView({ examples, onLoadExample }: ExamplesViewProps) {
                     onClick={() => onLoadExample(ex)}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900 transition-colors cursor-pointer"
                   >
-                    <span>Open & Validate</span>
+                    <span>Open & Run</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>

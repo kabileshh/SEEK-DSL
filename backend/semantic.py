@@ -20,6 +20,7 @@ from ast_nodes import (
     CostClauseNode,
     DeadlineSectionNode,
     DecisionNode,
+    DurationClauseNode,
     GoalSectionNode,
     KnowSectionNode,
     LogicalExprNode,
@@ -34,31 +35,37 @@ from ast_nodes import (
 )
 from lexer import Diagnostic
 
-VALID_TIME_UNITS: frozenset[str] = frozenset(
-    {
-        "ms",
-        "millisecond",
-        "milliseconds",
-        "s",
-        "sec",
-        "secs",
-        "second",
-        "seconds",
-        "m",
-        "min",
-        "mins",
-        "minute",
-        "minutes",
-        "h",
-        "hr",
-        "hrs",
-        "hour",
-        "hours",
-        "d",
-        "day",
-        "days",
-    }
-)
+TIME_UNIT_TO_SECONDS: dict[str, float] = {
+    "ms": 0.001,
+    "millisecond": 0.001,
+    "milliseconds": 0.001,
+    "s": 1.0,
+    "sec": 1.0,
+    "secs": 1.0,
+    "second": 1.0,
+    "seconds": 1.0,
+    "m": 60.0,
+    "min": 60.0,
+    "mins": 60.0,
+    "minute": 60.0,
+    "minutes": 60.0,
+    "h": 3600.0,
+    "hr": 3600.0,
+    "hrs": 3600.0,
+    "hour": 3600.0,
+    "hours": 3600.0,
+    "d": 86400.0,
+    "day": 86400.0,
+    "days": 86400.0,
+}
+
+VALID_TIME_UNITS: frozenset[str] = frozenset(TIME_UNIT_TO_SECONDS.keys())
+
+
+def convert_to_seconds(value: float | int, unit: str) -> float:
+    """Convert a duration value with a valid SEEK time unit into seconds."""
+    factor = TIME_UNIT_TO_SECONDS[unit.lower()]
+    return round(float(value) * factor, 6)
 
 BUILTIN_METRICS: frozenset[str] = frozenset(
     {
@@ -354,6 +361,7 @@ class SemanticAnalyzer:
             provides_list: list[ProvidesClauseNode] = []
             cost_list: list[CostClauseNode] = []
             reliability_list: list[ReliabilityClauseNode] = []
+            duration_list: list[DurationClauseNode] = []
 
             for attr in src.attributes:
                 if isinstance(attr, ProvidesClauseNode):
@@ -362,6 +370,8 @@ class SemanticAnalyzer:
                     cost_list.append(attr)
                 elif isinstance(attr, ReliabilityClauseNode):
                     reliability_list.append(attr)
+                elif isinstance(attr, DurationClauseNode):
+                    duration_list.append(attr)
 
             # Check required clauses on SOURCE
             if not provides_list:
@@ -401,6 +411,15 @@ class SemanticAnalyzer:
                         message=f"Duplicate RELIABILITY clause in SOURCE '{src_name}'.",
                         span=dup_rel.span,
                         hint="Declare RELIABILITY only once per SOURCE.",
+                    )
+
+            if len(duration_list) > 1:
+                for dup_dur in duration_list[1:]:
+                    self._error(
+                        code="SEM028",
+                        message=f"Duplicate DURATION clause in SOURCE '{src_name}'.",
+                        span=dup_dur.span,
+                        hint="Declare DURATION at most once per SOURCE.",
                     )
 
             # Validate PROVIDES targets
@@ -457,10 +476,43 @@ class SemanticAnalyzer:
                 else:
                     rel_val = raw_rel
 
+            # Validate optional DURATION >= 0 and valid time unit
+            dur_dict: dict[str, Any] | None = None
+            dur_seconds: float = 0.0
+            if duration_list:
+                raw_dur = duration_list[0].duration.value
+                raw_unit = duration_list[0].unit.name
+                dur_valid = True
+                if isinstance(raw_dur, (int, float)) and raw_dur < 0:
+                    dur_valid = False
+                    self._error(
+                        code="SEM029",
+                        message=f"Invalid negative DURATION ({raw_dur}) in SOURCE '{src_name}'; duration must be >= 0.",
+                        span=duration_list[0].duration.span,
+                        hint="Use a zero or positive execution duration (e.g., DURATION 4 seconds).",
+                    )
+                if raw_unit.lower() not in VALID_TIME_UNITS:
+                    dur_valid = False
+                    self._error(
+                        code="SEM030",
+                        message=f"Unknown time unit '{raw_unit}' in SOURCE '{src_name}' DURATION clause.",
+                        span=duration_list[0].unit.span,
+                        hint="Supported time units include milliseconds, seconds, minutes, hours, and days.",
+                    )
+                if dur_valid and isinstance(raw_dur, (int, float)):
+                    dur_seconds = convert_to_seconds(raw_dur, raw_unit)
+                    dur_dict = {
+                        "duration": raw_dur,
+                        "unit": raw_unit,
+                        "seconds": dur_seconds,
+                    }
+
             self.symbols.sources[src_name] = {
                 "provides": valid_provides,
                 "cost": cost_val,
                 "reliability": rel_val,
+                "duration": dur_dict,
+                "duration_seconds": dur_seconds,
                 "line": src.name.span.line,
             }
 

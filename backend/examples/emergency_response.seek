@@ -15,16 +15,19 @@ SOURCE CameraScan:
     PROVIDES IncidentLocation
     COST 5
     RELIABILITY 0.95
+    DURATION 4 seconds
 
 SOURCE TrafficAPI:
     PROVIDES RoadAccessibility
     COST 2
     RELIABILITY 0.90
+    DURATION 2 seconds
 
 SOURCE Operator:
     PROVIDES Severity
     COST 8
     RELIABILITY 0.99
+    DURATION 8 seconds
 
 BUDGET:
     12

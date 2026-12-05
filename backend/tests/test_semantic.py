@@ -123,3 +123,27 @@ def test_semantic_warns_on_uncovered_need() -> None:
     assert len(warnings) == 1
     assert warnings[0].code == "SEM101"
     assert "UncoveredItem" in warnings[0].message
+
+
+def test_semantic_validates_source_duration_clauses() -> None:
+    source = (
+        "DECISION BadDuration\n\n"
+        "GOAL:\n    Validate duration bounds and units\n\n"
+        "NEED:\n    MetricA\n\n"
+        "SOURCE SrcA:\n"
+        "    PROVIDES MetricA\n"
+        "    COST 1\n"
+        "    RELIABILITY 0.95\n"
+        "    DURATION -3 parsecs\n"
+        "    DURATION 2 seconds\n\n"
+        "BUDGET:\n    5\n\n"
+        "DEADLINE:\n    10 seconds\n\n"
+        "SETTLE WHEN:\n    DECISION_CONFIDENCE >= 0.90\n\n"
+        "OTHERWISE:\n    ABORT\n"
+    )
+    _, diagnostics = _analyze(source)
+    codes = {d.code for d in diagnostics if d.severity == "error"}
+    assert "SEM028" in codes  # Duplicate DURATION
+    assert "SEM029" in codes  # Negative DURATION
+    assert "SEM030" in codes  # Unknown time unit
+

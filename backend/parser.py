@@ -15,6 +15,7 @@ from ast_nodes import (
     CostClauseNode,
     DeadlineSectionNode,
     DecisionNode,
+    DurationClauseNode,
     GoalSectionNode,
     IdentifierNode,
     KnowEntryNode,
@@ -477,12 +478,47 @@ class Parser:
                     )
                 )
 
+            elif attr_tok.type == TokenType.DURATION:
+                kw = self._advance()
+                num = self._parse_signed_number(context="DURATION")
+                if num is None:
+                    self._sync_to_next_line()
+                    continue
+                if not self._check(TokenType.IDENTIFIER):
+                    bad = self._peek()
+                    self._error(
+                        code="SYN032",
+                        token=bad,
+                        message=f"Expected time unit (e.g. seconds, ms) after DURATION value in SOURCE '{name_tok.lexeme}', found {self._describe(bad)}.",
+                        hint="Example: DURATION 4 seconds",
+                    )
+                    self._sync_to_next_line()
+                    continue
+                unit_tok = self._advance()
+                unit_node = IdentifierNode(
+                    name=unit_tok.lexeme,
+                    span=self._span_of(unit_tok),
+                )
+                self._expect_line_end("DURATION clause")
+                attributes.append(
+                    DurationClauseNode(
+                        duration=num,
+                        unit=unit_node,
+                        span=SourceSpan(
+                            line=kw.line,
+                            column=kw.column,
+                            end_line=unit_tok.line,
+                            end_column=unit_tok.end_column,
+                        ),
+                    )
+                )
+
             else:
                 self._error(
                     code="SYN016",
                     token=attr_tok,
                     message=f"Unexpected attribute {self._describe(attr_tok)} in SOURCE '{name_tok.lexeme}'.",
-                    hint="Valid SOURCE clauses are PROVIDES, COST, and RELIABILITY.",
+                    hint="Valid SOURCE clauses are PROVIDES, COST, RELIABILITY, and DURATION.",
                 )
                 self._sync_to_next_line()
 

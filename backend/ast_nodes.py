@@ -172,8 +172,25 @@ class ReliabilityClauseNode:
         }
 
 
+@dataclass(frozen=True)
+class DurationClauseNode:
+    """Optional DURATION <Number> <Unit> attribute inside a SOURCE block."""
+
+    duration: LiteralNode
+    unit: IdentifierNode
+    span: SourceSpan
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "node_type": "DurationClause",
+            "duration": self.duration.to_dict(),
+            "unit": self.unit.to_dict(),
+            "span": self.span.to_dict(),
+        }
+
+
 SourceAttributeNode = Union[
-    ProvidesClauseNode, CostClauseNode, ReliabilityClauseNode
+    ProvidesClauseNode, CostClauseNode, ReliabilityClauseNode, DurationClauseNode
 ]
 
 

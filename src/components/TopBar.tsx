@@ -71,7 +71,7 @@ export function TopBar({
           ) : (
             <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
           )}
-          <span>{isValidating ? 'Validating...' : 'Run Validation'}</span>
+          <span>{isValidating ? 'Running...' : 'Run Program'}</span>
         </button>
       </div>
     </header>

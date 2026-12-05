@@ -1,38 +1,41 @@
-# SEEK Studio — Stage 1 Interpreter Foundation
+# SEEK Studio — Decision Language Interpreter & Runtime (Stage 1 + Milestone 2)
 
-SEEK Studio is a full-stack IDE and static language front-end for **SEEK**, an information-first decision programming language.
+SEEK Studio is a full-stack IDE, compiler front-end, and deterministic decision runtime for **SEEK**, an information-first decision programming language.
 
-Stage 1 implements a deterministic compiler front-end in Python (`tokens.py`, `lexer.py`, `ast_nodes.py`, `parser.py`, `semantic.py`), exposed over FastAPI (`main.py`) and paired with a React + TypeScript IDE frontend. It performs **lexical analysis, recursive-descent parsing, and static semantic validation only** — with no `eval()`/`exec()`, no LLM calls, no decision planner, and no source execution.
+It runs strictly deterministic Python modules—with **no `eval()`/`exec()`**, **no Gemini or external LLM decision logic**, and **explicit fixture-backed simulated sources** (never inventing unconfigured facts).
 
 ## Project Structure
 
 ```text
 .
 ├── backend/
-│   ├── tokens.py            # TokenType enum, keyword table, Token dataclass
+│   ├── tokens.py            # TokenType enum (including DURATION), keyword table, Token dataclass
 │   ├── lexer.py             # Indentation-aware scanner emitting INDENT/DEDENT tokens
 │   ├── ast_nodes.py         # Typed AST node dataclasses with SourceSpan & JSON serialization
-│   ├── parser.py            # Recursive-descent LL(k) parser with error recovery
-│   ├── semantic.py          # Multi-pass static semantic analyzer & symbol table builder
-│   ├── analyzer.py          # Stage 1 pipeline orchestrator (Lexer -> Parser -> Semantic)
-│   ├── main.py              # FastAPI server (/api/health, /api/validate, /api/examples)
-│   ├── cli.py               # Stdlib-only CLI bridge for the same Python modules
+│   ├── parser.py            # Recursive-descent LL(k) parser with section-level error recovery
+│   ├── semantic.py          # Multi-pass static semantic analyzer & time-unit normalization
+│   ├── analyzer.py          # Stage 1 static analysis pipeline (Lexer -> Parser -> Semantic)
+│   ├── planner.py           # Milestone 2 deterministic combinatorial decision planner
+│   ├── source_executor.py   # SourceAdapter interface & explicit fixture-backed SimulatedSourceAdapter
+│   ├── runtime.py           # Milestone 2 runtime orchestrator (PARSE->VALIDATE->PLAN->EXECUTE->REEVALUATE)
+│   ├── main.py              # FastAPI server (/api/health, /api/validate, /api/run, /api/examples, /api/fixtures)
+│   ├── cli.py               # Stdlib CLI runner invoking the exact same Python modules
 │   ├── requirements.txt     # FastAPI, Uvicorn, Pydantic, Pytest, HTTPX
 │   ├── examples/            # Valid & invalid .seek test programs
-│   └── tests/               # Pytest unit & FastAPI integration test suite
+│   └── tests/               # Pytest suite (44 tests covering lexer, parser, semantic, planner, runtime, API)
 ├── docs/
-│   └── GRAMMAR.md           # Formal EBNF grammar, AST hierarchy, and semantic rules
+│   └── GRAMMAR.md           # Formal EBNF grammar, AST hierarchy, planner algorithm, and confidence model
 ├── src/
 │   ├── App.tsx              # SEEK Studio IDE shell
-│   ├── types/seek.ts        # Shared API & AST TypeScript types
-│   └── components/          # TopBar, CodeEditor, PipelineSummary, AstViewer, DiagnosticsPanel, TokenTable, SymbolTableView, GrammarView, ExamplesView
+│   ├── types/seek.ts        # Shared TypeScript types for validation & runtime endpoints
+│   └── components/          # TopBar, CodeEditor, PipelineSummary, RuntimeView, AstViewer, DiagnosticsPanel, TokenTable, SymbolTableView, GrammarView, ExamplesView
 ├── server.ts                # Express host (port 3000) managing FastAPI subprocess + Vite
 └── package.json
 ```
 
-## Grammar & AST Documentation
+## Grammar, Planner & Confidence Documentation
 
-See [`docs/GRAMMAR.md`](docs/GRAMMAR.md) for the complete EBNF grammar, AST node hierarchy, and semantic diagnostic codes (`LEX*`, `SYN*`, `SEM*`).
+See [`docs/GRAMMAR.md`](docs/GRAMMAR.md) for the formal EBNF grammar, AST node hierarchy, deterministic planner tie-breaking algorithm and limitations, confidence formula, and diagnostic codes (`LEX*`, `SYN*`, `SEM*`).
 
 ## Running the Backend (FastAPI)
 
@@ -42,7 +45,7 @@ Install Python dependencies:
 pip install -r backend/requirements.txt
 ```
 
-Start the FastAPI server directly:
+Start FastAPI directly:
 
 ```bash
 cd backend
@@ -51,23 +54,23 @@ uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 
 ### API Endpoints
 
-- `GET /api/health` — Backend readiness and Stage 1 capabilities.
-- `GET /api/examples` — Curated valid and invalid SEEK programs from `backend/examples/`.
-- `POST /api/validate` — Accepts `{"source": "..."}` and returns stage statuses (`lexer`, `parser`, `semantic`), token stream, AST, symbol table, and line/column diagnostics.
+- `GET /api/health` — Readiness and Stage 2 runtime capabilities.
+- `GET /api/examples` — Curated valid and invalid SEEK programs.
+- `GET /api/fixtures` — Explicit deterministic simulated source fixtures registered in the runtime.
+- `POST /api/validate` (and `/api/analyze`) — Stage 1 lexical, syntactic, and semantic validation only.
+- `POST /api/run` (and `/api/execute`) — Full Milestone 2 execution (`PARSE -> VALIDATE -> PLAN -> EXECUTE -> UPDATE KNOWLEDGE -> REEVALUATE`) returning parsing/validation/execution status, acquired knowledge, selected sources, confidence, outcome (`SETTLED` / `DEFERRED`), remaining budget/time, and full step-by-step execution trace.
 
 ## Running the Full-Stack Studio
-
-Install Node dependencies and start the integrated server (launches FastAPI on port `8000` and serves SEEK Studio on port `3000`):
 
 ```bash
 npm install
 npm run dev
 ```
 
-## Running Unit & API Tests
-
-Run the full Python test suite covering the lexer, parser, semantic analyzer, and FastAPI endpoints:
+## Running Tests
 
 ```bash
 pytest -v backend/tests
 ```
+
+*(If using the local `backend/.pydeps` target directory: `PYTHONPATH=backend/.pydeps:backend python3 -m pytest -v backend/tests`.)*

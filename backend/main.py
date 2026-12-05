@@ -1,7 +1,8 @@
-"""FastAPI backend for SEEK Studio (Stage 1: Interpreter Foundation).
+"""FastAPI backend for SEEK Studio (Stage 1 Static Analyzer + Milestone 2 Runtime).
 
-Exposes REST endpoints to validate SEEK source code through the lexical,
-syntactic, and static semantic analysis pipeline.
+Exposes REST endpoints to validate SEEK source code and execute validated SEEK
+programs through the deterministic planner, fixture-backed source executor, and
+decision runtime.
 """
 
 from __future__ import annotations
@@ -11,8 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# Ensure sibling modules (tokens, lexer, ast_nodes, parser, semantic, analyzer) resolve
-# regardless of the working directory used to launch uvicorn or pytest.
+# Ensure sibling modules resolve regardless of working directory.
 BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
@@ -22,13 +22,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from analyzer import analyze_seek_source
+from runtime import run_seek_program
+from source_executor import DEFAULT_SIMULATED_FIXTURES
 
 EXAMPLES_DIR = BACKEND_DIR / "examples"
 
 app = FastAPI(
-    title="SEEK Language Interpreter API",
-    description="Stage 1 static analysis API for the SEEK decision programming language (Lexer, Parser, Semantic Analyzer).",
-    version="0.1.0",
+    title="SEEK Language Interpreter & Runtime API",
+    description=(
+        "Deterministic compiler front-end (Lexer, Parser, Semantic Analyzer) and "
+        "decision runtime (Planner, Source Executor, Confidence & Settlement Engine) "
+        "for the SEEK domain-specific language."
+    ),
+    version="0.2.0",
 )
 
 # Restrict CORS to local development origins; production requests arrive via the same-origin proxy.
@@ -60,20 +66,41 @@ class ValidateRequest(BaseModel):
     )
 
 
+class RunRequest(BaseModel):
+    """Payload containing SEEK source code and optional simulated fixture overrides."""
+
+    source: str = Field(
+        ...,
+        max_length=200_000,
+        description="SEEK DSL source code to parse, validate, plan, and execute.",
+    )
+    fixtures: dict[str, dict[str, Any]] | None = Field(
+        default=None,
+        description="Optional explicit test fixture overrides keyed by source name.",
+    )
+
+
 EXAMPLE_METADATA: list[dict[str, str]] = [
     {
         "id": "emergency_response",
-        "name": "Emergency Response",
+        "name": "Emergency Response (Budget Deferral)",
         "category": "valid",
         "filename": "emergency_response.seek",
-        "description": "Canonical SEEK program selecting the safest response team under budget and deadline constraints.",
+        "description": "Canonical SEEK program where budget (12) cannot cover all 3 required facts (cost 15), demonstrating deterministic deferral to human.",
+    },
+    {
+        "id": "emergency_response_settled",
+        "name": "Emergency Response (Competing Sources)",
+        "category": "valid",
+        "filename": "emergency_response_settled.seek",
+        "description": "Competing sources for location and severity under budget and deadline constraints, settling deterministically once all facts are acquired.",
     },
     {
         "id": "clinical_triage",
-        "name": "Clinical Triage",
+        "name": "Clinical Triage (Settled)",
         "category": "valid",
         "filename": "clinical_triage.seek",
-        "description": "Valid SEEK program with compound SETTLE WHEN condition and multiple information sources.",
+        "description": "Valid SEEK program with compound SETTLE WHEN condition (confidence and coverage) settling within budget and deadline.",
     },
     {
         "id": "invalid_syntax",
@@ -116,8 +143,15 @@ def health_check() -> dict[str, Any]:
     return {
         "status": "ok",
         "language": "SEEK",
-        "stage": 1,
-        "capabilities": ["lexer", "parser", "semantic_analyzer"],
+        "stage": 2,
+        "capabilities": [
+            "lexer",
+            "parser",
+            "semantic_analyzer",
+            "planner",
+            "source_executor",
+            "runtime",
+        ],
     }
 
 
@@ -127,8 +161,26 @@ def get_examples() -> dict[str, Any]:
     return {"examples": load_examples()}
 
 
+@app.get("/api/fixtures")
+def get_fixtures() -> dict[str, Any]:
+    """Return the explicit deterministic simulated test fixtures registered in the runtime."""
+    return {
+        "fixtures": [
+            fixture.to_dict()
+            for _, fixture in sorted(DEFAULT_SIMULATED_FIXTURES.items())
+        ]
+    }
+
+
 @app.post("/api/validate")
 @app.post("/api/analyze")
 def validate_seek(request: ValidateRequest) -> dict[str, Any]:
-    """Lex, parse, and statically validate SEEK source code."""
+    """Lex, parse, and statically validate SEEK source code (Stage 1)."""
     return analyze_seek_source(request.source)
+
+
+@app.post("/api/run")
+@app.post("/api/execute")
+def run_seek(request: RunRequest) -> dict[str, Any]:
+    """Parse, validate, plan, execute simulated sources, and settle/defer a SEEK program."""
+    return run_seek_program(request.source, fixture_overrides=request.fixtures)

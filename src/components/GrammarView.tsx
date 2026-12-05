@@ -22,7 +22,8 @@ need_section       ::= "NEED" ":" NEWLINE INDENT { IDENTIFIER NEWLINE } DEDENT ;
 source_section     ::= "SOURCE" IDENTIFIER ":" NEWLINE INDENT { source_attr } DEDENT ;
 source_attr        ::= "PROVIDES" IDENTIFIER NEWLINE
                      | "COST" signed_number NEWLINE
-                     | "RELIABILITY" signed_number NEWLINE ;
+                     | "RELIABILITY" signed_number NEWLINE
+                     | "DURATION" signed_number IDENTIFIER NEWLINE ;
 
 budget_section     ::= "BUDGET" ":" NEWLINE INDENT signed_number NEWLINE DEDENT ;
 
@@ -47,7 +48,8 @@ const AST_HIERARCHY = `ProgramNode
       ├── SourceSectionNode (name: IdentifierNode, attributes: SourceAttributeNode[])
       │    ├── ProvidesClauseNode (target: IdentifierNode)
       │    ├── CostClauseNode (amount: LiteralNode)
-      │    └── ReliabilityClauseNode (score: LiteralNode)
+      │    ├── ReliabilityClauseNode (score: LiteralNode)
+      │    └── DurationClauseNode (duration: LiteralNode, unit: IdentifierNode)  [optional]
       ├── BudgetSectionNode (amount: LiteralNode)
       ├── DeadlineSectionNode (duration: LiteralNode, unit: IdentifierNode)
       ├── SettleWhenSectionNode (condition: ConditionExprNode)
@@ -58,27 +60,32 @@ const SEMANTIC_RULES = [
   {
     code: 'SEM001–SEM004',
     rule: 'Decision & Section Completeness',
-    detail: 'Verifies valid DECISION header, required sections (GOAL, NEED, BUDGET, DEADLINE, SETTLE WHEN, OTHERWISE), and prohibits duplicate singleton blocks.',
+    detail:
+      'Verifies valid DECISION header, required sections (GOAL, NEED, BUDGET, DEADLINE, SETTLE WHEN, OTHERWISE), and prohibits duplicate singleton blocks.',
   },
   {
     code: 'SEM006–SEM010',
     rule: 'Declaration Uniqueness',
-    detail: 'Detects duplicate KNOW keys, duplicate NEED items, KNOW/NEED name collisions, and duplicate SOURCE declarations.',
+    detail:
+      'Detects duplicate KNOW keys, duplicate NEED items, KNOW/NEED name collisions, and duplicate SOURCE declarations.',
   },
   {
     code: 'SEM011–SEM017',
     rule: 'Source Contracts & Reference Resolution',
-    detail: 'Requires PROVIDES, COST, and RELIABILITY on every SOURCE and validates that every PROVIDES target is declared in NEED.',
+    detail:
+      'Requires PROVIDES, COST, and RELIABILITY on every SOURCE and validates that every PROVIDES target is declared in NEED.',
   },
   {
     code: 'SEM018–SEM022',
     rule: 'Numeric Bounds & Time Units',
-    detail: 'Enforces COST >= 0, RELIABILITY in [0.0, 1.0], BUDGET >= 0, DEADLINE duration > 0, and recognized time units.',
+    detail:
+      'Enforces COST >= 0, RELIABILITY in [0.0, 1.0], BUDGET >= 0, DEADLINE duration > 0, and recognized time units.',
   },
   {
-    code: 'SEM023–SEM027',
-    rule: 'Settlement & Fallback Validity',
-    detail: 'Checks SETTLE WHEN identifiers against built-in metrics or declared symbols, confidence thresholds in [0.0, 1.0], and valid OTHERWISE directives.',
+    code: 'SEM023–SEM030',
+    rule: 'Settlement, Fallback & Source Duration',
+    detail:
+      'Checks SETTLE WHEN identifiers and confidence bounds, valid OTHERWISE directives, and optional SOURCE DURATION bounds (>= 0) and units.',
   },
 ];
 
@@ -88,10 +95,10 @@ export function GrammarView() {
       <div className="max-w-5xl mx-auto px-8 py-10 space-y-10">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            SEEK Language Specification
+            SEEK Language & Runtime Specification
           </h1>
           <p className="text-sm text-slate-600 mt-1.5 max-w-2xl leading-relaxed">
-            Stage 1 formal grammar, Abstract Syntax Tree hierarchy, and static semantic rules enforced by the Python interpreter foundation.
+            Formal EBNF grammar, Abstract Syntax Tree hierarchy, static validation rules, and Milestone 2 deterministic planner and confidence specifications.
           </p>
         </div>
 
@@ -146,6 +153,42 @@ export function GrammarView() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-slate-900">
+            04. Deterministic Planner & Confidence Model
+          </h2>
+          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs text-slate-700 leading-relaxed">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Combinatorial Planner Ranking Order
+              </h3>
+              <p className="mt-1">
+                Given missing required facts, unattempted sources, remaining budget, and remaining deadline, the planner enumerates feasible non-redundant source combinations and ranks them strictly by:
+              </p>
+              <ol className="list-decimal list-inside mt-2 space-y-1 font-mono text-slate-800">
+                <li>Reject any combination exceeding remaining budget or deadline.</li>
+                <li>Maximize count of missing required facts covered.</li>
+                <li>Maximize minimum source reliability in the combination.</li>
+                <li>Minimize total acquisition cost.</li>
+                <li>Minimize total sequential execution duration.</li>
+                <li>Break remaining ties deterministically by sorted source names.</li>
+              </ol>
+              <p className="mt-2 text-slate-500">
+                Limitation: This Milestone 2 planner optimizes deterministic worst-case reliability and coverage under sequential duration sums; it does not compute Bayesian expected value of information (VOI) or parallel execution schedules.
+              </p>
+            </div>
+
+            <div className="pt-3 border-t border-slate-200">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Confidence & Settlement Rule
+              </h3>
+              <p className="mt-1">
+                Each acquired required fact inherits the reliability of its supporting source. Missing facts contribute 0.0 reliability and are never treated as reliable evidence. Decision confidence equals the minimum reliability across all required facts (never averaged). SEEK settles only when all required facts have been acquired and the SETTLE WHEN AST condition evaluates to true; otherwise it replans or executes the OTHERWISE fallback.
+              </p>
+            </div>
           </div>
         </section>
       </div>

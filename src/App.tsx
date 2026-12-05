@@ -5,12 +5,14 @@ import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { ExamplesView } from './components/ExamplesView';
 import { GrammarView } from './components/GrammarView';
 import { PipelineSummary } from './components/PipelineSummary';
+import { RuntimeView } from './components/RuntimeView';
 import { SymbolTableView } from './components/SymbolTableView';
 import { TokenTable } from './components/TokenTable';
 import { TopBar } from './components/TopBar';
 import type {
   ActiveView,
   InspectorTab,
+  RuntimeResponse,
   SeekExample,
   ValidationResponse,
 } from './types/seek';
@@ -32,16 +34,19 @@ SOURCE CameraScan:
     PROVIDES IncidentLocation
     COST 5
     RELIABILITY 0.95
+    DURATION 4 seconds
 
 SOURCE TrafficAPI:
     PROVIDES RoadAccessibility
     COST 2
     RELIABILITY 0.90
+    DURATION 2 seconds
 
 SOURCE Operator:
     PROVIDES Severity
     COST 8
     RELIABILITY 0.99
+    DURATION 8 seconds
 
 BUDGET:
     12
@@ -59,22 +64,28 @@ OTHERWISE:
 const FALLBACK_EXAMPLES: SeekExample[] = [
   {
     id: 'emergency_response',
-    name: 'Emergency Response',
+    name: 'Emergency Response (Budget Deferral)',
     category: 'valid',
     description:
-      'Canonical SEEK program selecting the safest response team under budget and deadline constraints.',
+      'Canonical SEEK program where budget (12) cannot cover all 3 required facts (cost 15), demonstrating deterministic deferral to human.',
     source: DEFAULT_EMERGENCY_SOURCE,
   },
 ];
 
+function isRuntimeResponse(
+  res: ValidationResponse | RuntimeResponse | null
+): res is RuntimeResponse {
+  return res !== null && 'execution_status' in res;
+}
+
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('workspace');
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('ast');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('runtime');
   const [examples, setExamples] = useState<SeekExample[]>(FALLBACK_EXAMPLES);
   const [selectedExampleId, setSelectedExampleId] = useState<string>('emergency_response');
   const [source, setSource] = useState<string>(DEFAULT_EMERGENCY_SOURCE);
-  const [result, setResult] = useState<ValidationResponse | null>(null);
-  const [isValidating, setIsValidating] = useState<boolean>(false);
+  const [result, setResult] = useState<ValidationResponse | RuntimeResponse | null>(null);
+  const [isBusy, setIsBusy] = useState<boolean>(false);
   const [networkError, setNetworkError] = useState<string | null>(null);
   const [jumpTarget, setJumpTarget] = useState<{
     line: number;
@@ -82,8 +93,44 @@ export default function App() {
     nonce: number;
   } | null>(null);
 
-  const runValidation = useCallback(async (sourceToValidate: string) => {
-    setIsValidating(true);
+  const runProgram = useCallback(async (sourceToRun: string) => {
+    setIsBusy(true);
+    setNetworkError(null);
+    try {
+      const response = await fetch('/api/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: sourceToRun }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(
+          errBody.error || errBody.detail || `Server responded with status ${response.status}`
+        );
+      }
+
+      const data: RuntimeResponse = await response.json();
+      setResult(data);
+
+      if (!data.valid) {
+        setInspectorTab('diagnostics');
+      } else {
+        setInspectorTab('runtime');
+      }
+    } catch (err) {
+      setNetworkError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach the SEEK runtime backend.'
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  }, []);
+
+  const runValidationOnly = useCallback(async (sourceToValidate: string) => {
+    setIsBusy(true);
     setNetworkError(null);
     try {
       const response = await fetch('/api/validate', {
@@ -102,11 +149,10 @@ export default function App() {
       const data: ValidationResponse = await response.json();
       setResult(data);
 
-      // Automatically surface diagnostics tab when errors exist, or AST when valid
       if (!data.valid) {
         setInspectorTab('diagnostics');
-      } else if (data.ast) {
-        setInspectorTab((prev) => (prev === 'diagnostics' ? 'ast' : prev));
+      } else {
+        setInspectorTab('ast');
       }
     } catch (err) {
       setNetworkError(
@@ -115,7 +161,7 @@ export default function App() {
           : 'Unable to reach the SEEK validation backend.'
       );
     } finally {
-      setIsValidating(false);
+      setIsBusy(false);
     }
   }, []);
 
@@ -134,16 +180,16 @@ export default function App() {
               data.examples[0];
             setSelectedExampleId(canonical.id);
             setSource(canonical.source);
-            await runValidation(canonical.source);
+            await runProgram(canonical.source);
             return;
           }
         }
       } catch {
-        // Fall through to validating the preloaded canonical source
+        // Fall through to executing preloaded canonical source
       }
 
       if (!cancelled) {
-        await runValidation(DEFAULT_EMERGENCY_SOURCE);
+        await runProgram(DEFAULT_EMERGENCY_SOURCE);
       }
     };
 
@@ -151,21 +197,21 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [runValidation]);
+  }, [runProgram]);
 
   const handleSelectExample = (exampleId: string) => {
     const found = examples.find((e) => e.id === exampleId);
     if (!found) return;
     setSelectedExampleId(found.id);
     setSource(found.source);
-    runValidation(found.source);
+    runProgram(found.source);
   };
 
   const handleLoadFromExamplesPage = (example: SeekExample) => {
     setSelectedExampleId(example.id);
     setSource(example.source);
     setActiveView('workspace');
-    runValidation(example.source);
+    runProgram(example.source);
   };
 
   const handleSourceChange = (next: string) => {
@@ -179,7 +225,7 @@ export default function App() {
     const resetSource = canonical ? canonical.source : DEFAULT_EMERGENCY_SOURCE;
     setSelectedExampleId('emergency_response');
     setSource(resetSource);
-    runValidation(resetSource);
+    runProgram(resetSource);
   };
 
   const handleJumpToLocation = (line: number, column: number) => {
@@ -191,33 +237,42 @@ export default function App() {
     }));
   };
 
-  const handleTriggerValidate = () => {
+  const handleTriggerRun = () => {
     if (activeView !== 'workspace') {
       setActiveView('workspace');
     }
-    runValidation(source);
+    runProgram(source);
+  };
+
+  const handleTriggerValidateOnly = () => {
+    if (activeView !== 'workspace') {
+      setActiveView('workspace');
+    }
+    runValidationOnly(source);
   };
 
   const diagCount = result?.diagnostics.length ?? 0;
   const errorCount = result?.summary.error_count ?? 0;
+  const runtimeResult = isRuntimeResponse(result) ? result : null;
 
   return (
     <div className="h-screen flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
       <TopBar
         activeView={activeView}
         onChangeView={setActiveView}
-        onValidate={handleTriggerValidate}
-        isValidating={isValidating}
+        onValidate={handleTriggerRun}
+        isValidating={isBusy}
       />
 
       {activeView === 'workspace' && (
         <main className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
           {/* Left Column: SEEK Code Editor */}
-          <div className="lg:col-span-6 min-h-0 flex flex-col">
+          <div className="lg:col-span-5 min-h-0 flex flex-col">
             <CodeEditor
               source={source}
               onChange={handleSourceChange}
-              onValidate={handleTriggerValidate}
+              onValidate={handleTriggerRun}
+              onValidateOnly={handleTriggerValidateOnly}
               onReset={handleReset}
               examples={examples}
               selectedExampleId={selectedExampleId}
@@ -227,25 +282,26 @@ export default function App() {
             />
           </div>
 
-          {/* Right Column: Pipeline Status + Inspector Tabs */}
+          {/* Right Column: Pipeline Status + Runtime & Analysis Inspector */}
           <section
-            aria-label="Validation results and AST inspector"
-            className="lg:col-span-6 min-h-0 flex flex-col bg-white"
+            aria-label="Runtime execution and analysis inspector"
+            className="lg:col-span-7 min-h-0 flex flex-col bg-white"
           >
             <PipelineSummary
               result={result}
-              isValidating={isValidating}
+              isValidating={isBusy}
               networkError={networkError}
             />
 
             {/* Inspector Tab Bar */}
             <div
               role="tablist"
-              aria-label="Analysis output views"
-              className="h-11 shrink-0 px-5 border-b border-slate-200 bg-slate-50/70 flex items-center gap-1"
+              aria-label="Analysis and runtime output views"
+              className="h-11 shrink-0 px-5 border-b border-slate-200 bg-slate-50/70 flex items-center gap-1 overflow-x-auto"
             >
               {(
                 [
+                  { id: 'runtime', label: 'Execution Trace' },
                   { id: 'ast', label: 'AST' },
                   {
                     id: 'diagnostics',
@@ -287,6 +343,12 @@ export default function App() {
 
             {/* Active Inspector Content */}
             <div className="flex-1 min-h-0 overflow-hidden bg-white">
+              {inspectorTab === 'runtime' && (
+                <RuntimeView
+                  runtime={runtimeResult}
+                  onRunProgram={handleTriggerRun}
+                />
+              )}
               {inspectorTab === 'ast' && (
                 <AstViewer
                   ast={result?.ast ?? null}

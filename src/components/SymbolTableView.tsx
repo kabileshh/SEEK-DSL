@@ -124,6 +124,7 @@ export function SymbolTableView({ symbols }: SymbolTableViewProps) {
                 <th className="py-1.5 pr-4 font-medium">Source</th>
                 <th className="py-1.5 pr-4 font-medium">Provides</th>
                 <th className="py-1.5 pr-4 font-medium text-right">Cost</th>
+                <th className="py-1.5 pr-4 font-medium text-right">Duration</th>
                 <th className="py-1.5 font-medium text-right">Reliability</th>
               </tr>
             </thead>
@@ -136,6 +137,11 @@ export function SymbolTableView({ symbols }: SymbolTableViewProps) {
                   </td>
                   <td className="py-2 pr-4 text-right text-slate-900">
                     {src.cost !== null ? src.cost : '—'}
+                  </td>
+                  <td className="py-2 pr-4 text-right text-slate-900">
+                    {src.duration
+                      ? `${src.duration.duration} ${src.duration.unit}`
+                      : '0s'}
                   </td>
                   <td className="py-2 text-right text-slate-900">
                     {src.reliability !== null ? src.reliability.toFixed(2) : '—'}

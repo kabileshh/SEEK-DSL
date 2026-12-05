@@ -17,16 +17,19 @@ SOURCE BedsideMonitor:
     PROVIDES VitalSigns
     COST 3
     RELIABILITY 0.98
+    DURATION 5 seconds
 
 SOURCE ElectronicHealthRecord:
     PROVIDES AllergyHistory
     COST 1.5
     RELIABILITY 0.92
+    DURATION 3 seconds
 
 SOURCE WardCapacityService:
     PROVIDES BedAvailability
     COST 1
     RELIABILITY 0.99
+    DURATION 2 seconds
 
 BUDGET:
     10
@@ -35,7 +38,7 @@ DEADLINE:
     45 seconds
 
 SETTLE WHEN:
-    DECISION_CONFIDENCE >= 0.95 AND INFORMATION_COVERAGE >= 0.80
+    DECISION_CONFIDENCE >= 0.90 AND INFORMATION_COVERAGE >= 1.0
 
 OTHERWISE:
     ESCALATE

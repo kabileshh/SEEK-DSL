@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
@@ -11,15 +12,33 @@ const FASTAPI_HOST = '127.0.0.1';
 const FASTAPI_PORT = Number(process.env.SEEK_API_PORT) || 8000;
 const FASTAPI_BASE_URL = `http://${FASTAPI_HOST}:${FASTAPI_PORT}`;
 const BACKEND_DIR = path.resolve(__dirname, 'backend');
+const PYDEPS_DIR = path.join(BACKEND_DIR, '.pydeps');
 const MAX_SOURCE_LENGTH = 200_000;
 
 let fastapiProcess: ChildProcess | null = null;
 let fastapiReady = false;
 
+function buildPythonEnv(): NodeJS.ProcessEnv {
+  const existing = process.env.PYTHONPATH;
+  const parts: string[] = [];
+  if (fs.existsSync(PYDEPS_DIR)) {
+    parts.push(PYDEPS_DIR);
+  }
+  parts.push(BACKEND_DIR);
+  if (existing) {
+    parts.push(existing);
+  }
+  return {
+    ...process.env,
+    PYTHONUNBUFFERED: '1',
+    PYTHONPATH: parts.join(path.delimiter),
+  };
+}
+
 async function checkFastApiHealth(): Promise<boolean> {
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1200);
+    const timer = setTimeout(() => controller.abort(), 1000);
     const res = await fetch(`${FASTAPI_BASE_URL}/api/health`, {
       signal: controller.signal,
     });
@@ -52,7 +71,7 @@ async function startFastApiBackend(): Promise<void> {
       cwd: BACKEND_DIR,
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, PYTHONUNBUFFERED: '1' },
+      env: buildPythonEnv(),
     }
   );
 
@@ -92,6 +111,7 @@ function runPythonCli(args: string[], stdinPayload?: string): Promise<string> {
       cwd: BACKEND_DIR,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
+      env: buildPythonEnv(),
     });
 
     let stdout = '';
@@ -143,8 +163,6 @@ process.on('exit', () => {
 });
 
 async function startServer(): Promise<void> {
-  await startFastApiBackend();
-
   const app = express();
   app.use(express.json({ limit: '256kb' }));
 
@@ -163,8 +181,15 @@ async function startServer(): Promise<void> {
     res.json({
       status: 'ok',
       language: 'SEEK',
-      stage: 1,
-      capabilities: ['lexer', 'parser', 'semantic_analyzer'],
+      stage: 2,
+      capabilities: [
+        'lexer',
+        'parser',
+        'semantic_analyzer',
+        'planner',
+        'source_executor',
+        'runtime',
+      ],
       transport: 'python-cli',
     });
   });
@@ -188,6 +213,30 @@ async function startServer(): Promise<void> {
     } catch (err) {
       res.status(500).json({
         error: 'Failed to load SEEK examples from backend.',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  app.get('/api/fixtures', async (_req: Request, res: Response) => {
+    if (fastapiReady || (await checkFastApiHealth())) {
+      fastapiReady = true;
+      try {
+        const upstream = await fetch(`${FASTAPI_BASE_URL}/api/fixtures`);
+        const data = await upstream.json();
+        res.status(upstream.status).json(data);
+        return;
+      } catch {
+        fastapiReady = false;
+      }
+    }
+
+    try {
+      const output = await runPythonCli(['--fixtures']);
+      res.json(JSON.parse(output));
+    } catch (err) {
+      res.status(500).json({
+        error: 'Failed to load SEEK simulated fixtures from backend.',
         detail: err instanceof Error ? err.message : String(err),
       });
     }
@@ -223,7 +272,7 @@ async function startServer(): Promise<void> {
     }
 
     try {
-      const output = await runPythonCli([], JSON.stringify({ source }));
+      const output = await runPythonCli(['--validate'], JSON.stringify({ source }));
       res.json(JSON.parse(output));
     } catch (err) {
       res.status(500).json({
@@ -233,8 +282,57 @@ async function startServer(): Promise<void> {
     }
   };
 
+  const handleRun = async (req: Request, res: Response) => {
+    const source = req.body?.source;
+    const fixtures = req.body?.fixtures;
+    if (typeof source !== 'string') {
+      res.status(400).json({ error: "Request body must include a string 'source' field." });
+      return;
+    }
+    if (source.length > MAX_SOURCE_LENGTH) {
+      res.status(413).json({
+        error: `SEEK source exceeds maximum allowed length of ${MAX_SOURCE_LENGTH} characters.`,
+      });
+      return;
+    }
+    if (fixtures !== undefined && (typeof fixtures !== 'object' || fixtures === null || Array.isArray(fixtures))) {
+      res.status(400).json({ error: "Optional 'fixtures' field must be an object keyed by source name." });
+      return;
+    }
+
+    const bodyPayload = fixtures ? { source, fixtures } : { source };
+
+    if (fastapiReady || (await checkFastApiHealth())) {
+      fastapiReady = true;
+      try {
+        const upstream = await fetch(`${FASTAPI_BASE_URL}/api/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyPayload),
+        });
+        const data = await upstream.json();
+        res.status(upstream.status).json(data);
+        return;
+      } catch {
+        fastapiReady = false;
+      }
+    }
+
+    try {
+      const output = await runPythonCli(['--run'], JSON.stringify(bodyPayload));
+      res.json(JSON.parse(output));
+    } catch (err) {
+      res.status(500).json({
+        error: 'Failed to execute SEEK runtime.',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
   app.post('/api/validate', handleValidate);
   app.post('/api/analyze', handleValidate);
+  app.post('/api/run', handleRun);
+  app.post('/api/execute', handleRun);
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -253,6 +351,8 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[SEEK Studio] Listening on http://0.0.0.0:${PORT}`);
+    // Launch FastAPI asynchronously so port 3000 binds immediately without blocking readiness probes.
+    void startFastApiBackend();
   });
 }
 
